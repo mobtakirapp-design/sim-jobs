@@ -1,0 +1,43 @@
+# Runs one encrypted test job on a fresh iPhone Simulator. Nothing readable is printed or uploaded:
+# the app, the test script, the logs and the pictures are all encrypted.
+name: run
+run-name: ${{ inputs.job }}
+on:
+  workflow_dispatch:
+    inputs:
+      build: { description: Release tag that holds the encrypted build, required: true }
+      build_sha: { description: SHA-256 of the encrypted build, required: true }
+      job: { description: Job id, required: true }
+      job_sha: { description: SHA-256 of the encrypted job, required: true }
+      minutes: { description: Time limit, default: "60" }
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: xcode-27
+    timeout-minutes: 130
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - name: Fetch and open
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PASS: ${{ secrets.ARTIFACT_PASSPHRASE }}
+          BUILD: ${{ inputs.build }}
+          BUILD_SHA: ${{ inputs.build_sha }}
+          JOB: ${{ inputs.job }}
+          JOB_SHA: ${{ inputs.job_sha }}
+        run: bash scripts/open.sh
+      - name: Simulator
+        run: bash scripts/simulator.sh > "$RUNNER_TEMP/results/simulator.log" 2>&1
+      - name: Test
+        timeout-minutes: ${{ fromJSON(inputs.minutes) }}
+        run: bash scripts/test.sh > "$RUNNER_TEMP/results/job.log" 2>&1
+      - name: Encrypt results
+        if: always()
+        run: |
+          git checkout -q -- scripts results_public.pem
+          bash scripts/encrypt.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with: { name: "${{ inputs.job }}", path: "${{ runner.temp }}/out/", retention-days: 3, compression-level: 0 }
